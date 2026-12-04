@@ -10,11 +10,7 @@ messages and receipts; Orbit carries delivery and presence between workers.
 
 ## Integration
 
-Register Chat during your server's provider registration:
-
-```rust,ignore
-claviron_chat::register(state)?;
-```
+Select `claviron_chat::Chat` with `Claviron::with_features`.
 
 Configure its endpoints in `chat.yaml` under the server's config directory. The
 `embed` section selects existing vhost keys and the authentication guard. Supply
@@ -38,8 +34,7 @@ a user directory and avatar URLs.
 - `metrics`: Chat connection and message counters.
 - `quic`: experimental raw QUIC transport with its own configured listener.
 
-This release targets Claviron `0.2.1`. Add the service with
-`claviron-chat = "0.2.1"`. The browser client in `client/` is built
+The browser client in `client/` is built
 separately; see the
 [client API](CHAT_CLIENT_API.md) for messages and transport framing and
 [architecture](ARCHITECTURE.md) for configuration and lifecycle details.

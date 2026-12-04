@@ -607,10 +607,10 @@ The raw QUIC transport still derives a per-chat certificate resolver
 from the shared TLS resolver. `quic.listener.hosts` (or singular `host`) contains
 the actual TLS hostnames independently of `vhosts`; a symbolic key must not be
 used as an implicit SNI name. Every selected hostname must have a loaded
-certificate and a required client-auth policy with a configured CA. The existing
-CA and organization/unit checks are reused; chat does not define another TLS
-trust source. For chat, a missing TLS dependency is a recoverable configuration
-problem, not a process-fatal condition.
+certificate and a `tls.client_auth` policy with a `ca_bundle`. The hostnames
+share the same CA bundle and any organization/unit constraints. The verifier
+uses the process's TLS revocation snapshot. Missing TLS dependencies are
+reported as recoverable chat configuration errors.
 
 ## Lifecycle
 

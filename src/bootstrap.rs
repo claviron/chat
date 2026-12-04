@@ -14,6 +14,8 @@ use crate::svc::ChatWebService;
 /// What runs where is declared through `Scoped`: the fanout and the QUIC
 /// listener run in workers. Ingress declarations opt in to serving; missing
 /// embed/QUIC listener configuration starts no serving work.
+///
+/// [`Chat`](crate::Chat) names this registration as a feature of an instance.
 pub fn register(state: &AppState) -> claviron::runtime::registry::Result<()> {
     ChatConfigProvider::register(state)?;
     ChatServer::register(state)?;

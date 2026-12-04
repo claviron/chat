@@ -4,10 +4,11 @@ use claviron::edge::{Host, VhostResolver};
 use claviron::runtime::AppState;
 use claviron::runtime::registry::Error;
 use claviron::tls::CertResolver;
-use claviron::tls::auth::verifier::PolicyConfig;
 use claviron::tls::auth::{
-    ClientAuthPolicy, create_auth_config, derive_resolver_for_hosts,
+    ClientAuth, ClientTrust, create_client_auth_config,
+    derive_resolver_for_hosts,
 };
+use claviron::tls::revocation::Revocations;
 use tracing::{error, warn};
 
 /// Raw QUIC borrows server certificates and the existing hostname mTLS policy.
@@ -29,7 +30,7 @@ pub(crate) fn prepare_chat_tls(
             )
         })?;
     let snapshot = vhosts.snapshot();
-    let mut selected: Option<ClientAuthPolicy> = None;
+    let mut selected: Option<ClientAuth> = None;
     for hostname in hosts {
         let (_, host) = snapshot.resolve_exact(hostname).ok_or_else(|| {
             Error::msg(format!("Raw chat QUIC TLS hostname '{hostname}' has no configured TLS policy"))
@@ -40,10 +41,9 @@ pub(crate) fn prepare_chat_tls(
             )));
         }
         let policy = host.tls_policy();
-        let auth = &policy.client_auth;
-        validate_client_auth(auth)?;
+        let auth = required_client_auth(policy.client_auth.as_ref())?;
         if let Some(previous) = &selected {
-            if !same_client_auth(previous, auth) {
+            if previous != auth {
                 return Err(Error::msg(
                     "Raw chat QUIC listener hosts must share the same client-auth CA and subject policy",
                 ));
@@ -55,54 +55,44 @@ pub(crate) fn prepare_chat_tls(
     let auth = selected.ok_or_else(|| {
         Error::msg("Raw chat QUIC listener requires TLS hostnames")
     })?;
-    let subject = match (&auth.organization, &auth.unit) {
-        (Some(organization), Some(unit)) => {
-            Some(PolicyConfig::new(organization.clone(), unit.clone()))
-        }
-        _ => None,
-    };
+    // The snapshot every listener's verifier consults, so a revoked client
+    // certificate is refused here as it is on the Edge.
+    let revocations =
+        state.registry_ref().resolve::<Revocations>().ok_or_else(|| {
+            Error::msg("Raw chat QUIC requires the TLS revocation snapshot")
+        })?;
     let cert_names = hosts.iter().map(String::from).collect::<Vec<_>>();
     let scoped = derive_resolver_for_hosts(&cert_names, &resolver)?;
-    let ca = auth.ca_bundle.as_deref().ok_or_else(|| {
-        Error::msg("Raw chat QUIC TLS policy has no client-auth CA")
-    })?;
-    Ok(create_auth_config(
-        ca,
+    Ok(create_client_auth_config(
+        &auth,
+        None,
         scoped,
         vec![super::quic::ALPN.to_vec()],
-        subject.as_ref(),
+        revocations,
     )?)
 }
 
-fn validate_client_auth(
-    auth: &ClientAuthPolicy
-) -> claviron::runtime::registry::Result<()> {
-    if !auth.is_required() {
-        return Err(Error::msg(
-            "Raw chat QUIC requires tls.client_auth.mode=required on its TLS hostnames",
-        ));
-    }
-    if auth.ca_bundle.as_ref().is_none_or(|path| path.as_os_str().is_empty()) {
-        return Err(Error::msg(
+/// The client-certificate requirement of one raw chat QUIC hostname. The
+/// host must require a client certificate, and name its CA with `ca_bundle`:
+/// a store authority is prepared with a listener's publication, which this
+/// endpoint takes no part in.
+fn required_client_auth(
+    auth: Option<&ClientAuth>
+) -> claviron::runtime::registry::Result<&ClientAuth> {
+    let auth = auth.ok_or_else(|| {
+        Error::msg(
+            "Raw chat QUIC requires tls.client_auth on its TLS hostnames",
+        )
+    })?;
+    match auth.trust() {
+        ClientTrust::Bundle(path) if !path.as_os_str().is_empty() => Ok(auth),
+        ClientTrust::Bundle(_) => Err(Error::msg(
             "Raw chat QUIC TLS hostname has no configured client-auth CA",
-        ));
+        )),
+        ClientTrust::Authority(_) => Err(Error::msg(
+            "Raw chat QUIC TLS hostname must name its client-auth CA with ca_bundle",
+        )),
     }
-    if auth.organization.is_some() != auth.unit.is_some() {
-        return Err(Error::msg(
-            "Raw chat QUIC TLS hostname must configure organization and unit together",
-        ));
-    }
-    Ok(())
-}
-
-fn same_client_auth(
-    left: &ClientAuthPolicy,
-    right: &ClientAuthPolicy,
-) -> bool {
-    left.mode == right.mode
-        && left.ca_bundle == right.ca_bundle
-        && left.organization == right.organization
-        && left.unit == right.unit
 }
 
 use crate::svc::{

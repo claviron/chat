@@ -21,3 +21,16 @@ pub use identity::{
 };
 pub use types::client::ChatClient;
 pub use types::server::ChatServer;
+
+/// Chat on an instance: the owner of `chat.yaml`, the chat server and its web
+/// service, and with the `quic` feature the QUIC service. It is defined in
+/// every process; serving starts only where that file declares an ingress.
+pub struct Chat;
+
+impl claviron::Feature for Chat {
+    fn define(
+        definition: &mut claviron::Definition<'_>
+    ) -> claviron::registry::Result<()> {
+        register(definition.undeclared())
+    }
+}

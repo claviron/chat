@@ -1,46 +1,17 @@
-use super::{same_client_auth, validate_client_auth};
-use claviron::tls::auth::{ClientAuthMode, ClientAuthPolicy};
+use claviron::tls::auth::ClientAuth;
 
-fn required() -> ClientAuthPolicy {
-    ClientAuthPolicy {
-        authority: None,
-        mode: ClientAuthMode::Required,
-        ca_bundle: Some("/example/client-ca.pem".into()),
-        organization: Some("Example".into()),
-        unit: Some("Chat".into()),
-    }
-}
+use super::required_client_auth;
 
 #[test]
-fn inherited_policy_requires_mtls_ca_and_complete_subject_constraints() {
-    assert!(validate_client_auth(&required()).is_ok());
-    assert!(validate_client_auth(&ClientAuthPolicy::default()).is_err());
-    assert!(
-        validate_client_auth(&ClientAuthPolicy {
-            ca_bundle: None,
-            ..required()
-        })
-        .is_err()
-    );
-    assert!(
-        validate_client_auth(&ClientAuthPolicy { unit: None, ..required() })
-            .is_err()
-    );
-}
+fn a_hostname_must_require_a_client_certificate_from_a_ca_bundle() {
+    let bundle = ClientAuth::ca_bundle("/example/client-ca.pem");
+    assert!(required_client_auth(Some(&bundle)).is_ok());
 
-#[test]
-fn one_quic_listener_cannot_merge_different_ca_or_subject_policies() {
-    let policy = required();
-    assert!(same_client_auth(&policy, &policy.clone()));
-    assert!(!same_client_auth(
-        &policy,
-        &ClientAuthPolicy {
-            ca_bundle: Some("/example/other-ca.pem".into()),
-            ..required()
-        }
-    ));
-    assert!(!same_client_auth(
-        &policy,
-        &ClientAuthPolicy { unit: Some("Other".into()), ..required() }
-    ));
+    assert!(required_client_auth(None).is_err());
+    assert!(required_client_auth(Some(&ClientAuth::ca_bundle(""))).is_err());
+
+    let store: ClientAuth =
+        serde_yaml::from_str("authority: { local: example }")
+            .expect("a store authority is a valid declaration");
+    assert!(required_client_auth(Some(&store)).is_err());
 }
